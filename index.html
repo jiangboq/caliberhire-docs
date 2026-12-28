@@ -363,11 +363,28 @@
   current_section, section_started_at) lives on a single InterviewState dataclass stored as AgentSession.userdata, which
   every state reads via self.session.userdata.</p>
     <img src="src/fsm-state-transition-table.png" alt="FSM state transaction table", style="max-width: 100%; border: 1px solid var(--border); border-radius: 8px;"/>  
+    <em>How the LiveKit agent handles silence</em>
+    <p>All four sections share one <code>IdleMonitor</code> from <code>services/voice-agent/idle.py</code>.
+    It listens for LiveKit’s <code>user_state_changed</code> event. Both timeouts use <code>IDLE_SECONDS</code> (10 seconds).</p>
+    <ol>
+      <li><strong>Check the connection.</strong> After both the candidate and the agent have been quiet for 10 seconds,
+      LiveKit marks the candidate as <code>away</code>. The agent asks, “Are you still there? Can you hear me?”
+      The candidate can interrupt. Repeated events won’t start a second check.</li>
+      <li><strong>If the candidate speaks,</strong> LiveKit leaves the <code>away</code> state.
+      The monitor cancels the pending check and lets the interview continue in the current section.</li>
+      <li><strong>If the candidate stays silent,</strong> the monitor waits another 10 seconds after the prompt finishes.
+      If the candidate is still <code>away</code>, it marks the interview incomplete, attempts to delete the room,
+      and shuts down the job even if room deletion fails. The shutdown callback sends <code>incomplete=true</code>
+      to the end endpoint. The API records <code>not_complete</code> and skips scoring.</li>
+    </ol>
+    <p>The section watchdog’s timers keep running during the check. Before sending the 80% reminder or forcing a
+    transition or closing prompt, the watchdog waits for <code>idle.active</code>. If a timer expires during silence,
+    the pending action can run as soon as the candidate responds.</p>
     <em>Evaluation Pipeline via RAG</em>
     <p>Interview scoring augments each evaluation with retrieved context from similarly-scored past candidates for the same 
   job, so scores stay calibrated and consistent across candidates rather than drifting interview to interview. The main parts are in apps/api/service/interviews.py (orchestration), service/interview_scorer.py (generation),
   service/embeddings.py (embedding), and dao/scorecard_embeddings.py (vector store)</p>
-  <p><i>Trigger:</i> When the voice agent's LiveKit job shuts down, it calls POST /api/interviews/{interview_id}/end, which schedules
+  <p><i>Trigger:</i> When the voice agent's LiveKit job shuts down, it calls POST /api/interviews/{interview_id}/end. For completed interviews, the endpoint schedules
   interviews_service.score_interview(interview_id) as a FastAPI background task — scoring happens asynchronously after
   the interview ends.</p>  
   <p><i>Retrieval:</i> _fetch_calibration_scorecards(turns, job_id) turns the interview transcripts into one text blob and
