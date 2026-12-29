@@ -338,6 +338,14 @@
   get_mongo_db() lazily creates a single module-level MongoClient on first call and reuses it for the life of the process (the client itself is thread-safe and pools connections internally, so there's no separate pool wrapper like
   the Postgres side has). It always returns the interview database. </p>
       <img src="src/mongo-usage-diagram.png" alt="Mongo usage" style="max-width: 100%; border: 1px solid var(--border); border-radius: 8px;"/>
+
+      <h4>Authentication Model</h4>
+      <p>Admins and HR users sign in with a username and password. The browser keeps the session token in an HttpOnly cookie.
+        PostgreSQL stores a hash of the token alongside the user ID and session expiry. By default, sessions expire after
+        60 minutes of inactivity or 12 hours after sign-in, whichever comes first.</p>
+      <p>Candidates open an invitation and confirm their email address and access code. On successful confirmation,
+        the API issues a signed JSON Web Token (JWT) for that interview only. Its default two-hour lifetime starts
+        at confirmation, before the candidate gives consent or joins the voice room.</p>
     </section>
     <h3>Services</h3>
     <em>Resume Parser</em>
